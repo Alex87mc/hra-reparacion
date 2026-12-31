@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#090d16" />
+  <title>HRA Reparación — Control de Reparaciones</title>
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <link rel="apple-touch-icon" href="/logo.png" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <!-- Contenedor de notificaciones personalizadas (Toasts) -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <!-- ================= PANTALLA DE INICIO DE SESIÓN (SEGURIDAD) ================= -->
+  <section id="loginScreen" class="login-screen hidden">
+    <div class="login-card">
+      <div class="login-logo">
+        <img src="/logo.png" alt="Logo HRA Reparación" class="login-logo-img" />
+      </div>
+      <h1 id="loginTallerName" class="login-title">HRA Reparación</h1>
+      <p class="login-subtitle">Ingresa el PIN del taller para consultar y registrar equipos</p>
+
+      <form id="loginForm" class="login-form">
+        <div class="field">
+          <label for="loginPin">PIN o Contraseña de acceso</label>
+          <div class="input-with-icon">
+            <input
+              type="password"
+              id="loginPin"
+              placeholder="••••"
+              autocomplete="current-password"
+              required
+            />
+            <button type="button" id="toggleLoginPin" class="icon-inside" title="Mostrar u ocultar PIN" aria-label="Mostrar PIN">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                <circle cx="12" cy="12" r="3"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="rememberDevice" checked />
+          <span>Mantener sesión abierta en este dispositivo (30 días)</span>
+        </label>
+
+        <button type="submit" id="loginBtn" class="btn btn-primary btn-full">
+          <span>Entrar al sistema</span>
+        </button>
+      </form>
+
+      <p class="login-hint">
+        Protección activa para resguardar contraseñas y datos de clientes.
+      </p>
+    </div>
+  </section>
+
+  <!-- ================= APLICACIÓN PRINCIPAL ================= -->
+  <div id="appShell" class="app-shell hidden">
+    <!-- Banner de aviso solo si está en modo vista previa sin MONGO_URI -->
+    <div id="previewBanner" class="preview-banner hidden">
+      <span>🧪 <strong>Modo Vista Previa local:</strong> aún no has pegado tu <code>MONGO_URI</code> en el archivo <code>.env</code>. Puedes probar todo ahorita y luego conectar MongoDB Atlas.</span>
+    </div>
+
+    <!-- Header superior -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <img src="/logo.png" alt="Logo HRA Reparación" class="brand-icon" />
+          <div>
+            <h1 id="headerTallerName" class="brand-title">HRA Reparación</h1>
+            <div class="brand-meta">
+              <span id="dbStatusBadge" class="status-dot-pill">Conectando...</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button type="button" id="btnNewOrder" class="btn btn-primary">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <line x1="12" y1="5" x2="12" y2="19"/>
+              <line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+            <span>Registrar equipo</span>
+          </button>
+
+          <button type="button" id="btnLogout" class="btn btn-ghost btn-icon-only" title="Cerrar sesión" aria-label="Cerrar sesión">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+              <polyline points="16 17 21 12 16 7"/>
+              <line x1="21" y1="12" x2="9" y2="12"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- Buscador principal por código, cliente o modelo -->
+      <section class="search-section">
+        <div class="search-box">
+          <svg class="search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <input
+            type="search"
+            id="searchInput"
+            placeholder="Buscar por código (ej. ORD-001 o 1), nombre del cliente, modelo o WhatsApp..."
+            autocomplete="off"
+          />
+          <button type="button" id="clearSearchBtn" class="clear-search hidden" title="Limpiar búsqueda">&times;</button>
+        </div>
+      </section>
+
+      <!-- Tarjetas de resumen (KPIs) -->
+      <section class="stats-grid">
+        <button type="button" class="stat-card" data-jump-tab="en_reparacion">
+          <span class="stat-label">En reparación</span>
+          <strong id="statEnReparacion" class="stat-value text-sky">0</strong>
+        </button>
+        <button type="button" class="stat-card" data-jump-tab="por_recoger">
+          <span class="stat-label">Listos / Por recoger</span>
+          <strong id="statPorRecoger" class="stat-value text-emerald">0</strong>
+        </button>
+        <button type="button" class="stat-card" data-jump-tab="vencidos">
+          <span class="stat-label">Vencidos (+30 días)</span>
+          <strong id="statVencidos" class="stat-value text-rose">0</strong>
+        </button>
+        <div class="stat-card stat-card-static">
+          <span class="stat-label">Por cobrar activo</span>
+          <strong id="statPorCobrar" class="stat-value text-amber">$0</strong>
+        </div>
+      </section>
+
+      <!-- Pestañas de filtro rápido -->
+      <nav class="tabs-bar" role="tablist">
+        <button type="button" class="tab-btn active" data-tab="en_reparacion">
+          En reparación <span id="tabCountRep" class="tab-badge">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="por_recoger">
+          Listos / Sin reparar <span id="tabCountRec" class="tab-badge">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="entregado">
+          Entregados <span id="tabCountEnt" class="tab-badge">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="todos">
+          Todos <span id="tabCountAll" class="tab-badge">0</span>
+        </button>
+        <button type="button" class="tab-btn tab-btn-danger hidden" id="tabVencidos" data-tab="vencidos">
+          ⚠️ +30 días <span id="tabCountVen" class="tab-badge">0</span>
+        </button>
+      </nav>
+
+      <!-- Aviso de búsqueda activa -->
+      <div id="searchActiveHint" class="search-active-hint hidden"></div>
+
+      <!-- Lista de equipos -->
+      <section id="ordersGrid" class="orders-grid"></section>
+
+      <!-- Estado vacío -->
+      <div id="emptyState" class="empty-state hidden">
+        <div class="empty-icon">🛠️</div>
+        <h3 id="emptyTitle">No hay equipos en esta sección</h3>
+        <p id="emptyDesc">Registra el primer dispositivo para generar su código de orden automáticamente.</p>
+        <button type="button" id="emptyNewBtn" class="btn btn-primary">Registrar nuevo equipo</button>
+      </div>
+    </main>
+  </div>
+
+  <!-- ================= MODAL: REGISTRAR / EDITAR EQUIPO ================= -->
+  <div id="orderModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <div>
+          <h2 id="orderModalTitle">Registrar nuevo equipo</h2>
+          <p class="modal-sub">Al guardar se generará automáticamente el código para etiquetar el aparato.</p>
+        </div>
+        <button type="button" class="modal-close" data-close-modal="orderModal">&times;</button>
+      </div>
+
+      <form id="orderForm" class="modal-body">
+        <input type="hidden" id="editOrderId" value="" />
+
+        <div class="form-layout">
+          <!-- Columna de foto del equipo -->
+          <div class="photo-panel">
+            <div class="photo-preview-box" id="formPhotoPreview">
+              <div class="photo-placeholder">
+                <span>📱</span>
+                <small>Escribe el modelo para buscar foto automática</small>
+              </div>
+            </div>
+            <input type="hidden" id="fieldImagenUrl" value="" />
+            <input type="hidden" id="fieldImagenTipo" value="ninguna" />
+
+            <div class="photo-actions">
+              <button type="button" id="btnFetchAutoPhoto" class="btn btn-secondary btn-sm btn-full">
+                🔍 Buscar foto del modelo
+              </button>
+              <label class="btn btn-ghost btn-sm btn-full file-btn">
+                📷 Tomar o subir foto
+                <input type="file" id="fieldPhotoFile" accept="image/*" capture="environment" hidden />
+              </label>
+              <button type="button" id="btnClearPhoto" class="btn-link-muted hidden">Quitar foto</button>
+            </div>
+          </div>
+
+          <!-- Columna de campos -->
+          <div class="fields-panel">
+            <div class="form-grid-2">
+              <div class="field">
+                <label for="fieldClienteNombre">Nombre del cliente *</label>
+                <input type="text" id="fieldClienteNombre" placeholder="Ej. Juan Pérez" required />
+              </div>
+
+              <div class="field">
+                <label for="fieldClienteWhatsApp">WhatsApp del cliente (10 dígitos) *</label>
+                <input type="tel" id="fieldClienteWhatsApp" placeholder="Ej. 962 123 4567" required />
+              </div>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="field">
+                <label for="fieldTipoDispositivo">Tipo de dispositivo *</label>
+                <select id="fieldTipoDispositivo">
+                  <option value="Teléfono">📱 Teléfono</option>
+                  <option value="Laptop">💻 Laptop</option>
+                  <option value="Televisión">📺 Televisión</option>
+                  <option value="Bocina">🔊 Bocina</option>
+                  <option value="Tableta">📲 Tableta</option>
+                  <option value="Consola">🎮 Consola</option>
+                  <option value="Otro">🔌 Otro</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="fieldModelo">Marca y Modelo *</label>
+                <input type="text" id="fieldModelo" placeholder="Ej. Oppo A57, HP Victus, TV LG 50''" required />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="fieldFalla">¿Qué falla o problema tiene? *</label>
+              <textarea id="fieldFalla" rows="2" placeholder="Ej. No prende, centro de carga flojo, pantalla estrellada..." required></textarea>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="field">
+                <label for="fieldPinContrasena">PIN / Contraseña de desbloqueo</label>
+                <input type="text" id="fieldPinContrasena" placeholder="Opcional (ej. 1234 o patrón L)" />
+              </div>
+
+              <div class="field">
+                <label for="fieldObservaciones">Observaciones / Accesorios dejados</label>
+                <input type="text" id="fieldObservaciones" placeholder="Ej. Sin chip, dejó cargador, tapa rayada" />
+              </div>
+            </div>
+
+            <div class="finance-box">
+              <div class="form-grid-3">
+                <div class="field">
+                  <label for="fieldCostoTotal">Costo total ($)</label>
+                  <input type="number" id="fieldCostoTotal" min="0" step="1" value="0" placeholder="0" />
+                </div>
+                <div class="field">
+                  <label for="fieldAnticipo">Anticipo ($)</label>
+                  <input type="number" id="fieldAnticipo" min="0" step="1" value="0" placeholder="0" />
+                </div>
+                <div class="field">
+                  <label>Resta por pagar</label>
+                  <div id="fieldRestaPreview" class="resta-display">$0</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="orderModal">Cancelar</button>
+          <button type="submit" id="btnSaveOrder" class="btn btn-primary">Guardar y generar código</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: CÓDIGO GENERADO (POST-REGISTRO) ================= -->
+  <div id="codeModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-box modal-sm text-center">
+      <div class="modal-header modal-header-clean">
+        <button type="button" class="modal-close" data-close-modal="codeModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="success-badge">✅ Equipo registrado</div>
+        <p class="code-instruction">Anota este código en un papel y pégalo al dispositivo:</p>
+        <div class="big-code-box">
+          <span id="generatedCodeText" class="big-code">ORD-001</span>
+          <button type="button" id="btnCopyGeneratedCode" class="btn btn-ghost btn-sm">📋 Copiar</button>
+        </div>
+        <p id="generatedCodeSummary" class="code-summary"></p>
+
+        <div class="stack-actions">
+          <button type="button" id="btnSendReceiptWa" class="btn btn-whatsapp btn-full">
+            💬 Enviar comprobante al cliente por WhatsApp
+          </button>
+          <button type="button" id="btnPrintGeneratedTicket" class="btn btn-secondary btn-full">
+            🖨️ Imprimir etiqueta / comprobante
+          </button>
+          <button type="button" class="btn btn-ghost btn-full" data-close-modal="codeModal">
+            Listo, cerrar
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: ACCIÓN DE ESTADO (LISTO / SIN REPARACIÓN / ENTREGAR) ================= -->
+  <div id="actionModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-box modal-sm">
+      <div class="modal-header">
+        <div>
+          <h2 id="actionModalTitle">Confirmar estado</h2>
+          <p id="actionModalSub" class="modal-sub"></p>
+        </div>
+        <button type="button" class="modal-close" data-close-modal="actionModal">&times;</button>
+      </div>
+
+      <form id="actionForm" class="modal-body">
+        <input type="hidden" id="actionOrderId" />
+        <input type="hidden" id="actionTargetStatus" />
+
+        <div id="actionCostGroup" class="form-grid-2">
+          <div class="field">
+            <label for="actionCostoTotal">Costo final ($)</label>
+            <input type="number" id="actionCostoTotal" min="0" step="1" />
+          </div>
+          <div class="field">
+            <label for="actionAnticipo">Anticipo recibido ($)</label>
+            <input type="number" id="actionAnticipo" min="0" step="1" />
+          </div>
+        </div>
+
+        <div id="actionRestaBanner" class="action-resta-banner hidden"></div>
+
+        <div id="actionNoteGroup" class="field">
+          <label id="actionNoteLabel" for="actionNotaTecnica">Nota técnica / motivo (opcional)</label>
+          <textarea id="actionNotaTecnica" rows="2" placeholder="Ej. Se cambió centro de carga y quedó probado al 100%"></textarea>
+        </div>
+
+        <label id="actionLiquidarGroup" class="checkbox-row hidden">
+          <input type="checkbox" id="actionLiquidarPago" checked />
+          <span>Marcar saldo restante como pagado al entregar</span>
+        </label>
+
+        <div id="actionPolicyBox" class="policy-preview hidden">
+          <strong>⚠️ Política incluida en el mensaje de WhatsApp:</strong>
+          <span>Se avisará al cliente que tiene <b id="policyDaysLabel">30 días</b> a partir de hoy para recoger el dispositivo; pasado ese plazo el taller no se hace responsable.</span>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="actionModal">Cancelar</button>
+          <button type="submit" id="actionSubmitBtn" class="btn btn-primary">Confirmar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: ELIMINAR ORDEN ================= -->
+  <div id="deleteModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-box modal-sm">
+      <div class="modal-header">
+        <h2>Eliminar registro</h2>
+        <button type="button" class="modal-close" data-close-modal="deleteModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="deleteModalText" class="delete-text"></p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="deleteModal">Cancelar</button>
+          <button type="button" id="confirmDeleteBtn" class="btn btn-danger">Sí, eliminar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= ÁREA OCULTA PARA IMPRIMIR ETIQUETA / TICKET ================= -->
+  <div id="printTicketArea" class="print-only"></div>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>
